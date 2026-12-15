@@ -1,0 +1,185 @@
+name: Qwen 14511 route compatibility d93e737c
+'on':
+  push:
+    branches:
+    - codex-ci/qwen14511-route-d93e737c
+permissions:
+  contents: read
+concurrency:
+  group: qwen14511-d93e737c
+  cancel-in-progress: false
+env:
+  CI: 'true'
+  BASE_COMMIT: b8fcf5ac5027e4a08021b3dfc9008d26e67e9e37
+  BASE_TREE: 82d17a929a8c8ffb5144203cdac401152c654106
+  PUBLIC_HEAD: 6e32f8d10fc544a7a2392d741abf8b15b4767313
+  SOURCE_COMMIT: c6a3f380127a08e4f0106f491916f90619d459c2
+  SOURCE_TREE: 609a53189a99905c28324859ea75bbb15e847d3e
+  OUT: ${{ github.workspace }}/evidence
+  QWEN_PROBE_SOURCE: ${{ github.workspace }}/source
+  QWEN_PROBE_SCRATCH: ${{ github.workspace }}/evidence
+  FIXTURE_HASH: 958d20408b09c4fa9d59057c5ab345c04403144ea44b1aeebc490cb06995784f
+jobs:
+  targeted:
+    if: github.repository == 'GoldArowana/qwen-code'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+    - name: Checkout harness
+      uses: actions/checkout@v4
+      with:
+        path: harness
+        repository: GoldArowana/qwen-code
+        ref: ${{ github.sha }}
+        fetch-depth: 1
+        persist-credentials: false
+        sparse-checkout: .github/verify-qwen14511
+    - name: Checkout source
+      uses: actions/checkout@v4
+      with:
+        path: source
+        repository: GoldArowana/qwen-code
+        ref: c6a3f380127a08e4f0106f491916f90619d459c2
+        fetch-depth: 2
+        persist-credentials: false
+    - name: Checkout baseline
+      uses: actions/checkout@v4
+      with:
+        path: baseline
+        repository: QwenLM/qwen-code
+        ref: b8fcf5ac5027e4a08021b3dfc9008d26e67e9e37
+        fetch-depth: 1
+        persist-credentials: false
+    - name: Assert SHA tree and clean sources
+      run: |-
+        set -euo pipefail
+        bash harness/.github/verify-qwen14511/guard.sh both
+      shell: bash
+      env:
+        PHASE: initial
+    - name: Install Node 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22.x
+    - name: Locked baseline bootstrap
+      run: |-
+        set -euo pipefail
+        bash harness/.github/verify-qwen14511/bootstrap.sh baseline
+      shell: bash
+    - name: Baseline real route and local disk journal
+      run: |-
+        set -euo pipefail
+        bash harness/.github/verify-qwen14511/compare.sh baseline
+      shell: bash
+    - name: Locked candidate bootstrap
+      run: |-
+        set -euo pipefail
+        bash harness/.github/verify-qwen14511/bootstrap.sh source
+      shell: bash
+    - name: Candidate real route and local disk journal
+      run: |-
+        set -euo pipefail
+        bash harness/.github/verify-qwen14511/compare.sh candidate
+      shell: bash
+    - name: Current package checks on the merge
+      run: |-
+        set -euo pipefail
+        cd source
+        node .github/scripts/check-test-file-size.mjs --base "$BASE_COMMIT" --head "$SOURCE_COMMIT"
+        node scripts/ts-file-size-ratchet.mjs --base "$BASE_COMMIT" --head "$SOURCE_COMMIT"
+        npm run check:serve-boundary
+        (cd packages/cli && npx --no-install vitest run src/serve/hosted-session-command-session.test.ts)
+        npm run typecheck 2>&1 | tee "$OUT/typecheck.log"
+        git diff HEAD --exit-code
+      shell: bash
+    - name: Verify bundled CLI via local HTTP fixtures
+      run: |-
+        set -euo pipefail
+        cd source
+        npm run build
+        npm run bundle
+        git diff HEAD --exit-code
+        npx --no-install tsx "$GITHUB_WORKSPACE/harness/.github/verify-qwen14511/cli-probe.mts"
+        cat "$OUT/cli-probe-result.json"
+      shell: bash
+    - name: Always verify exact commits and clean tracked files
+      run: |-
+        set -euo pipefail
+        bash harness/.github/verify-qwen14511/guard.sh both
+      shell: bash
+      env:
+        PHASE: final
+      if: always()
+    - name: Save targeted results
+      uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: qwen14511-d93e737c-targeted
+        path: ${{ github.workspace }}/evidence/
+        retention-days: 7
+        if-no-files-found: error
+  canonical:
+    if: github.repository == 'GoldArowana/qwen-code'
+    runs-on: ubuntu-latest
+    needs: targeted
+    timeout-minutes: 205
+    steps:
+    - name: Checkout harness
+      uses: actions/checkout@v4
+      with:
+        path: harness
+        repository: GoldArowana/qwen-code
+        ref: ${{ github.sha }}
+        fetch-depth: 1
+        persist-credentials: false
+        sparse-checkout: .github/verify-qwen14511
+    - name: Checkout source
+      uses: actions/checkout@v4
+      with:
+        path: source
+        repository: GoldArowana/qwen-code
+        ref: c6a3f380127a08e4f0106f491916f90619d459c2
+        fetch-depth: 2
+        persist-credentials: false
+    - name: Assert SHA tree and clean sources
+      run: |-
+        set -euo pipefail
+        bash harness/.github/verify-qwen14511/guard.sh candidate
+      shell: bash
+      env:
+        PHASE: initial
+    - name: Install Node 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22.x
+    - name: Locked bootstrap before canonical clean
+      run: |-
+        set -euo pipefail
+        bash harness/.github/verify-qwen14511/bootstrap.sh source
+      shell: bash
+    - name: Full canonical preflight
+      run: |-
+        set -euo pipefail
+        cd source
+        rc=0
+        npm run preflight 2>&1 | tee "$OUT/preflight.log" || rc=$?
+        echo "$rc" > "$OUT/preflight.exit"
+        exit "$rc"
+      shell: bash
+      timeout-minutes: 180
+    - name: Always verify exact commits and clean tracked files
+      run: |-
+        set -euo pipefail
+        bash harness/.github/verify-qwen14511/guard.sh candidate
+      shell: bash
+      env:
+        PHASE: final
+      if: always()
+    - name: Save canonical results
+      uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: qwen14511-d93e737c-canonical
+        path: ${{ github.workspace }}/evidence/
+        retention-days: 7
+        if-no-files-found: error
