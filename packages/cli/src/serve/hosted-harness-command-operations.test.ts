@@ -65,9 +65,7 @@ vi.mock(
       ...actual,
       createHttpManagedSessionStores: (
         options: Parameters<typeof actual.createHttpManagedSessionStores>[0],
-      ): ReturnType<typeof actual.createHttpManagedSessionStores> & {
-        stopWriterRenewal(): void;
-      } => {
+      ): ReturnType<typeof actual.createHttpManagedSessionStores> => {
         const resources = LocalManagedSessionResourceStore.create({
           runtimeBaseDir: state.root,
           sessionKey: options.sessionKey,
@@ -76,6 +74,13 @@ vi.mock(
         return {
           supportsModelDiagnostics: () => false,
           supportsExecutionDiagnostics: () => false,
+          supportsWakeDispatch: () => false,
+          supportsRuntimeObservation: () => false,
+          supportsActionParking: () => false,
+          supportsBackgroundActionParking: () => false,
+          supportsWakeActionParking: () => false,
+          supportsSuspensionPlacementRelease: () => false,
+          supportsEphemeralTextDeltas: () => false,
           journalStore: new LocalJsonlManagedSessionJournalStore({
             runtimeBaseDir: state.root,
             sessionId: options.sessionKey.sessionId,
@@ -86,6 +91,10 @@ vi.mock(
           assertWritable: async () => undefined,
           stopLocal: async () => undefined,
           stopWriterRenewal: () => undefined,
+          pauseWriterRenewal: () => undefined,
+          resumeWriterRenewal: async () => true,
+          longestWriterLeaseMs: () => options.leaseDurationMs ?? 60_000,
+          ingestEvents: unexpectedStoreOperation,
           quiesceOwnership: unexpectedStoreOperation,
           releaseOwnership: unexpectedStoreOperation,
           close: async () => undefined,
@@ -93,6 +102,7 @@ vi.mock(
           authorizeLifecycle: async () => undefined,
           authorizeOrdinary: async () => undefined,
           approvalSelection: async () => undefined,
+          skillGrants: async () => undefined,
           modelConfig: unexpectedStoreOperation,
           memory: unexpectedStoreOperation,
           automationsCreate: unexpectedStoreOperation,
